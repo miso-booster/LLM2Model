@@ -1,0 +1,947 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM2Model Experiments</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --border: #dde1e7;
+    --accent: #2f5fd0; --accent-text: #ffffff; --ok: #1f8a4c; --ok-bg: #e5f4eb; --bad: #c0392b; --bad-bg: #fbe9e7;
+    --warn: #9a6a00; --warn-bg: #fff4d6; --input: #ffffff; --row-hover: #f0f3f8; --code: #f3f4f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --panel: #1c2028; --text: #e6e9ef; --muted: #9aa3b2; --border: #2e3440;
+      --accent: #6f95f0; --accent-text: #0e1117; --ok: #5cc98a; --ok-bg: #173325; --bad: #f08a7e; --bad-bg: #3a1d1a;
+      --warn: #e6c060; --warn-bg: #3a3016; --input: #11141a; --row-hover: #232834; --code: #11141a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  main { padding: 16px 24px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 1600px; margin: 0 auto; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; min-width: 0; }
+  section h2 { margin: 0 0 12px; font-size: 15px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 700px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  fieldset { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin: 0; min-width: 0; }
+  legend { color: var(--muted); padding: 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  label { display: inline-flex; align-items: center; gap: 6px; }
+  .field { display: grid; gap: 4px; margin-bottom: 8px; }
+  .field > span { color: var(--muted); font-size: 12px; }
+  input[type=text], input[type=number], select {
+    font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--border);
+    border-radius: 5px; padding: 5px 7px; min-width: 0;
+  }
+  input[type=text] { width: 100%; }
+  .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .row > input[type=text] { flex: 1 1 140px; width: auto; }
+  /* provider, model name, temperature and remove button on a single line */
+  .row.llm { flex-wrap: nowrap; }
+  .row.llm > input[type=text] { flex: 1 1 0; }
+  .row.llm > label { white-space: nowrap; }
+  .tile.timer { border-color: var(--accent); }
+  .tile.timer b { color: var(--accent); }
+  .tile.timer.idle b { color: var(--muted); }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  button {
+    font: inherit; border: 1px solid var(--border); background: var(--input); color: var(--text);
+    border-radius: 5px; padding: 5px 10px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; padding: 7px 16px; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .icon { padding: 3px 8px; }
+  .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .muted { color: var(--muted); }
+  .error { color: var(--bad); white-space: pre-wrap; }
+  .tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+  .tile { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+  .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: 12px; }
+  .progress { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .loops { margin: 8px 0 12px; font-size: 12.5px; }
+  .loop-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 118px; gap: 2px 10px; align-items: center; padding: 3px 0; }
+  .loop-row > :first-child { color: var(--muted); }
+  .loop-count { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .loop-items { grid-column: 2; position: relative; height: 20px; overflow: hidden; }
+  .loop-items > div { position: absolute; left: 0; top: 0; display: flex; align-items: baseline; gap: 14px; white-space: nowrap; line-height: 20px; transition: transform .3s; }
+  .loop-items span { color: color-mix(in srgb, var(--muted) 70%, var(--panel)); }
+  .loop-items span.done { color: var(--text); }
+  .loop-items span.current { color: var(--text); font-weight: 700; }
+  .loop-segs { display: flex; gap: 2px; height: 8px; }
+  .loop-segs.dense { gap: 0; }
+  .loop-segs > i { flex: 1; min-width: 0; border-radius: 2px; background: var(--border); }
+  .loop-segs.dense > i { border-radius: 0; }
+  .loop-segs > i.done { background: var(--accent); }
+  .loop-segs > i.current { background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  .badge.bad { color: var(--bad); background: var(--bad-bg); }
+  .badge.warn { color: var(--warn); background: var(--warn-bg); }
+  .table-wrap { overflow: auto; max-height: 60vh; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 12.5px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--panel); z-index: 1; white-space: nowrap; }
+  td { max-width: 420px; white-space: pre-wrap; word-break: break-word; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #body tr { cursor: pointer; }
+  #body tr:hover, #body tr.selected { background: var(--row-hover); }
+  .col-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; border-right: 1px solid var(--border); }
+  .col-resize:hover, .col-resize:active { border-right: 2px solid var(--accent); }
+  #head th { cursor: grab; user-select: none; touch-action: pan-y; }
+  #head th.moving { cursor: grabbing; opacity: .55; }
+  #head th.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+  #head th.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+  /* after resizing a column, the table uses fixed column widths */
+  #report.resized { table-layout: fixed; min-width: 0; }
+  #report.resized th, #report.resized td { max-width: none; overflow: hidden; }
+  #report.resized th { text-overflow: ellipsis; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 16px; width: min(640px, 90vw); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  #resumeText { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* same colors in both themes */
+  .parallel-loops.high-cost { border: 2px solid #c0392b; border-radius: 6px; padding: 8px 10px; background: #fdecea; color: #7f0000; }
+  .parallel-loops.high-cost > span { color: #7f0000; }
+  .parallel-title { font-size: 14px; }
+  .parallel-total { align-self: flex-start; font-size: 15px; color: #a80000; background: #f9c6c0; border-radius: 4px; padding: 2px 8px; }
+  .parallel-total:empty { display: none; }
+  pre { background: var(--code); border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 50vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 4px 0 12px; }
+  .details-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .copy-box { display: inline-flex; align-items: center; gap: 8px; }
+  pre.exception { color: var(--bad); border-color: var(--bad); white-space: pre; }
+  .error-summary { color: var(--bad); background: var(--bad-bg); border: 1px solid var(--bad); border-radius: 6px; padding: 8px 10px; margin: 4px 0 8px; word-break: break-word; }
+  details > summary { cursor: pointer; margin-bottom: 4px; }
+  ul.failures { margin: 0; padding-left: 18px; }
+  #chartsBox { margin-top: 16px; }
+  #chartsBox > summary { font-weight: 600; margin-bottom: 8px; }
+  #chartsBox > summary .muted { font-weight: 400; font-size: 12.5px; }
+  @media (max-width: 640px) { main, header { padding-left: 16px; padding-right: 16px; } }
+</style>
+<link rel="stylesheet" href="/charts.css">
+</head>
+<body>
+<header>
+  <h1>LLM2Model Experiments</h1>
+  <p>Runs the same code as <code>es.uam.llm2model.Main</code>. Each batch is saved in a new date-time folder of <code id="outputsRoot">outputs</code> (results.csv, metamodels and one folder per run, named after its ID, with its model, prompt, response and error, if any).</p>
+</header>
+<main>
+  <section>
+    <h2>Parameters</h2>
+    <div class="grid">
+      <fieldset>
+        <legend>LLMs</legend>
+        <div id="llms"></div>
+        <button type="button" id="addLlm">+ Add LLM</button>
+        <p class="muted">Defaults to 0.0 if none specified; otherwise, uses the selected temperatures.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Format pairs (metamodel → model)</legend>
+        <div id="formats"></div>
+        <button type="button" id="addFormat">+ Add format pair</button>
+      </fieldset>
+      <fieldset>
+        <legend>Metamodels</legend>
+        <div id="metamodels" class="checks"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Model sizes</legend>
+        <label class="field"><span>Instances (comma-separated)</span><input type="text" id="instances"></label>
+        <label class="field"><span>Temperatures (comma-separated, empty = 0.0)</span><input type="text" id="temperatures"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Execution</legend>
+        <label class="field"><span>Runs per configuration</span><input type="number" id="numRuns" min="1"></label>
+        <label class="field"><span>LLM timeout (seconds)</span><input type="number" id="timeoutSeconds" min="1"></label>
+        <div class="field parallel-loops high-cost">
+          <b class="parallel-title">Parallel Warning! Instant High Cost!</b>
+          <strong class="parallel-total" id="parallelTotal"></strong>
+          <span>LLM calls in parallel, one per combination of (none marked: one at a time)</span>
+          <div class="checks" id="parallelism"></div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Output</legend>
+        <div class="checks" id="flags"></div>
+        <p class="muted">Prompt, response, model and debug summary are always printed to the console.</p>
+      </fieldset>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="start">Run experiments</button>
+      <button type="button" id="resume" disabled>Continue last batch</button>
+      <button type="button" class="danger" id="cancel" disabled>Cancel</button>
+      <button type="button" id="reset">Reset to Main defaults</button>
+      <span id="planInfo" class="muted"></span>
+    </div>
+    <p id="resumeInfo" class="muted"></p>
+    <p id="formError" class="error"></p>
+  </section>
+
+  <section>
+    <h2>Report</h2>
+    <div id="statusLine" class="muted">No experiments run yet.</div>
+    <div class="loops">
+      <div class="loop-row">
+        <span>Total</span>
+        <div class="progress"><div id="progressBar"></div></div>
+        <span class="loop-count" id="progressCount"></span>
+      </div>
+      <div id="loops"></div>
+    </div>
+    <div class="tiles">
+      <div class="tile timer idle" id="timerTile"><b id="tElapsed">–</b><span id="tElapsedLabel">Current run time</span></div>
+      <div class="tile"><b id="tRuns">0 / 0</b><span>Runs completed</span></div>
+      <div class="tile"><b id="tTotalTime">–</b><span id="tTotalTimeLabel">Total time</span></div>
+      <div class="tile"><b id="tFormat">–</b><span>Format valid</span></div>
+      <div class="tile"><b id="tSpec">–</b><span>Meets specification</span></div>
+      <div class="tile"><b id="tDuration">–</b><span>Avg. duration</span></div>
+      <div class="tile"><b id="tTokens">–</b><span id="tTokensLabel">Total Tokens (in: – ; out: –)</span></div>
+    </div>
+    <div class="actions" style="margin: 0 0 10px">
+      <a id="downloadCsv" href="/api/results.csv"><button type="button">Download this batch as CSV</button></a>
+      <span class="muted">Click a row to see its prompt and response. Drag a column header to move the column, or its right edge to resize it.</span>
+    </div>
+    <div class="table-wrap"><table id="report"><colgroup id="cols"></colgroup><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+    <details id="chartsBox" open hidden>
+      <summary>Charts <span class="muted">· updated as runs finish. Runs without a response from the LLM (timeouts and API errors) only count in their own charts, unlike the figures above.</span></summary>
+      <div id="charts"></div>
+    </details>
+    <div id="failuresBox" hidden>
+      <h3>Runs not written to the CSV (setup errors or cancelled)</h3>
+      <ul id="failures" class="failures"></ul>
+    </div>
+  </section>
+
+  <section id="details" hidden>
+    <div class="details-head"><h2 id="detailsTitle">Run</h2><button type="button" id="closeDetails" class="icon">×</button></div>
+    <div id="exceptionBlock" hidden>
+      <div class="details-head">
+        <h3 class="error">Exception</h3>
+        <span class="copy-box"><span id="copyExceptionStatus" class="muted" aria-live="polite"></span><button type="button" id="copyException">Copy exception</button></span>
+      </div>
+      <p id="detailsError" class="error-summary"></p>
+      <details><summary class="muted">Stack trace</summary><pre id="detailsException" class="exception"></pre></details>
+    </div>
+    <div class="details-head">
+      <h3>Prompt</h3>
+      <span class="copy-box"><button type="button" id="savePrompt">Save prompt (txt)</button></span>
+    </div>
+    <pre id="detailsPrompt"></pre>
+    <div class="details-head">
+      <h3>Response</h3>
+      <span class="copy-box"><span id="copyStatus" class="muted" aria-live="polite"></span><button type="button" id="copyResponse">Copy response</button></span>
+    </div>
+    <pre id="detailsResponse"></pre>
+  </section>
+</main>
+<dialog id="resumeDialog">
+  <form method="dialog">
+    <p id="resumeText"></p>
+    <div class="field parallel-loops" id="resumeBox">
+      <b class="parallel-title" hidden>Parallel Warning! Instant High Cost!</b>
+      <span>LLM calls in parallel, one per combination of (none marked: one at a time)</span>
+      <div class="checks" id="resumeParallelism"></div>
+      <span id="resumeAtOnce"></span>
+    </div>
+    <div class="actions">
+      <button class="primary" id="resumeStart" value="start"></button>
+      <button value="">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<div id="tip" role="tooltip" hidden></div>
+
+<script src="/charts.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const FLAGS = [
+  ["saveModel", "Save model (XMI)"], ["saveMetamodel", "Save metamodel copy"], ["saveResponse", "Save LLM response (txt)"], ["savePrompt", "Save prompt (txt)"]
+];
+let options = null;
+let rows = [];
+let polling = null;
+let resumable = false;
+let wasActive = false;
+// Elapsed time of the run in progress: server value at the last poll + local time since then
+let runTimer = { runId: null, elapsedMs: 0, receivedAt: 0, startedRuns: 0, inProgress: 0 };
+// Elapsed time of the whole batch and runs of the plan, with the same approach
+let batchTimer = { elapsedMs: null, running: false, estimating: false, finishedRuns: 0, totalRuns: 0 };
+
+function formatHms(ms) {
+  const total = Math.floor(ms / 1000), pad = (n) => String(n).padStart(2, "0");
+  return Math.floor(total / 3600) + "h " + pad(Math.floor(total / 60) % 60) + "m " + pad(total % 60) + "s";
+}
+
+// Rounded up to minutes, as it is only an approximation
+function formatApproximate(ms) {
+  if (ms < 60000) return "< 1m";
+  const minutes = Math.ceil(ms / 60000);
+  if (minutes < 60) return "≈ " + minutes + "m";
+  return "≈ " + Math.floor(minutes / 60) + "h " + String(minutes % 60).padStart(2, "0") + "m";
+}
+
+function renderBatchTimer() {
+  const { elapsedMs, running, estimating, finishedRuns, totalRuns } = batchTimer;
+  if (elapsedMs == null) {
+    $("tTotalTime").textContent = "–";
+    $("tTotalTimeLabel").textContent = "Total time";
+    return;
+  }
+  const sincePoll = performance.now() - runTimer.receivedAt;
+  $("tTotalTime").textContent = formatHms(elapsedMs + (running ? sincePoll : 0));
+  let label = "Total time";
+  if (estimating && finishedRuns === 0) {
+    label += " · estimating time left";
+  } else if (estimating) {
+    // Average time of the finished runs, without the run in progress, that discounts its own time
+    const currentRunMs = runTimer.runId != null ? runTimer.elapsedMs : 0;
+    const average = (elapsedMs - currentRunMs) / finishedRuns;
+    const left = average * (totalRuns - finishedRuns) - (runTimer.runId != null ? currentRunMs + sincePoll : 0);
+    label += " · " + formatApproximate(Math.max(0, left)) + " left";
+  }
+  $("tTotalTimeLabel").textContent = label;
+}
+
+function formatElapsed(ms) {
+  const total = Math.floor(ms / 1000), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, s = total % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return (h ? h + ":" + pad(m) : m) + ":" + pad(s);
+}
+
+function renderTimer() {
+  const active = runTimer.runId != null;
+  $("timerTile").classList.toggle("idle", !active);
+  $("tElapsed").textContent = active ? formatElapsed(runTimer.elapsedMs + performance.now() - runTimer.receivedAt) : "–";
+  $("tElapsedLabel").textContent = !active ? "Current run time"
+    : runTimer.inProgress > 1 ? "Oldest of " + runTimer.inProgress + " calls in progress"
+    : "Current run time (run " + runTimer.startedRuns + ")";
+}
+
+function updateTimer(s) {
+  runTimer = { runId: s.currentRunId ?? null, elapsedMs: s.currentRunElapsedMs ?? 0, receivedAt: performance.now(), startedRuns: s.startedRuns ?? 0, inProgress: s.runsInProgress ?? 0 };
+  const running = s.state === "RUNNING" || s.state === "CANCELLING";
+  batchTimer = { elapsedMs: s.totalElapsedMs ?? null, running, estimating: s.state === "RUNNING",
+    finishedRuns: (s.completedRuns ?? 0) + (s.failedRuns ?? 0), totalRuns: s.totalRuns ?? 0 };
+  renderTimer();
+  renderBatchTimer();
+}
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const c of children) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+function select(values, selected, labels) {
+  const s = el("select");
+  for (const v of values) s.append(el("option", { value: v }, labels ? labels[v] || v : v));
+  if (selected != null) s.value = selected;
+  return s;
+}
+
+function addLlm(llm = { provider: options.providers[0], modelName: "", temperatureAllowed: true, reasoning: false }) {
+  const temp = el("input", { type: "checkbox", class: "temperature" }); temp.checked = llm.temperatureAllowed;
+  const reasoning = el("input", { type: "checkbox", class: "reasoning" }); reasoning.checked = !!llm.reasoning;
+  const model = el("input", { type: "text", placeholder: "model name", value: llm.modelName });
+  const row = el("div", { class: "row llm" }, select(options.providers, llm.provider), model,
+    el("label", {}, temp, "temperature"),
+    el("label", {}, reasoning, "reasoning"),
+    el("button", { type: "button", class: "icon", title: "Remove", onclick: () => { row.remove(); updatePlanInfo(); } }, "×"));
+  row.addEventListener("input", updatePlanInfo);
+  $("llms").append(row);
+}
+
+function addFormat(f = { input: "JSON", output: "JSON" }) {
+  const row = el("div", { class: "row format" },
+    select(options.inputFormats, f.input, options.formatNames), "→", select(options.outputFormats, f.output, options.formatNames),
+    el("button", { type: "button", class: "icon", title: "Remove", onclick: () => { row.remove(); updatePlanInfo(); } }, "×"));
+  row.addEventListener("input", updatePlanInfo);
+  $("formats").append(row);
+}
+
+function fillForm(p) {
+  $("llms").replaceChildren(); p.llms.forEach(addLlm);
+  $("formats").replaceChildren(); p.formats.forEach(addFormat);
+  $("metamodels").replaceChildren();
+  const names = [...new Set([...options.metamodels, ...p.metamodelNames])];
+  for (const m of names) {
+    const c = el("input", { type: "checkbox", value: m }); c.checked = p.metamodelNames.includes(m);
+    $("metamodels").append(el("label", {}, c, m));
+  }
+  $("instances").value = p.instances.join(", ");
+  $("temperatures").value = p.temperatures.map(t => Number.isInteger(t) ? t.toFixed(1) : String(t)).join(", ");
+  $("numRuns").value = p.numRuns;
+  $("timeoutSeconds").value = p.timeoutSeconds;
+  fillParallelism($("parallelism"), p.parallelism);
+  $("flags").replaceChildren();
+  for (const [key, label] of FLAGS) {
+    const c = el("input", { type: "checkbox", id: "flag_" + key }); c.checked = !!p[key];
+    $("flags").append(el("label", {}, c, label));
+  }
+  updatePlanInfo();
+}
+
+function numbers(text, parse) {
+  return text.split(",").map(s => s.trim()).filter(s => s !== "").map(s => {
+    const n = parse(s);
+    if (Number.isNaN(n)) throw new Error("Not a number: " + s);
+    return n;
+  });
+}
+
+function readForm() {
+  const plan = {
+    llms: [...document.querySelectorAll("#llms .llm")].map(r => ({
+      provider: r.querySelector("select").value,
+      modelName: r.querySelector("input[type=text]").value.trim(),
+      temperatureAllowed: r.querySelector("input.temperature").checked,
+      reasoning: r.querySelector("input.reasoning").checked })),
+    metamodelNames: [...document.querySelectorAll("#metamodels input:checked")].map(c => c.value),
+    formats: [...document.querySelectorAll("#formats .format")].map(r => {
+      const [i, o] = r.querySelectorAll("select"); return { input: i.value, output: o.value };
+    }),
+    instances: numbers($("instances").value, s => Number.isInteger(+s) ? +s : NaN),
+    temperatures: numbers($("temperatures").value, s => s === "" ? NaN : +s),
+    numRuns: parseInt($("numRuns").value, 10),
+    timeoutSeconds: parseInt($("timeoutSeconds").value, 10),
+    parallelism: markedParallelism($("parallelism"))
+  };
+  for (const [key] of FLAGS) plan[key] = $("flag_" + key).checked;
+  // same default as the server, so the number of LLM calls shown matches
+  if (plan.temperatures.length === 0) plan.temperatures = [0.0];
+  return plan;
+}
+
+function countRuns(p) {
+  const perTemp = p.instances.length * p.numRuns * p.metamodelNames.length * p.formats.length;
+  return p.llms.reduce((t, l) => t + perTemp * (l.temperatureAllowed ? p.temperatures.length : 1), 0);
+}
+
+// The loops of the plan whose LLM calls can run at the same time
+const PARALLEL_LOOPS = [["LLMS", "LLMs"], ["METAMODELS", "Metamodels"], ["FORMATS", "Formats"],
+  ["TEMPERATURES", "Temperatures"], ["INSTANCES", "Instances"], ["RUNS", "Runs"]];
+
+function fillParallelism(box, marked) {
+  box.replaceChildren(...PARALLEL_LOOPS.map(([value, label]) => {
+    const c = el("input", { type: "checkbox", value }); c.checked = (marked ?? []).includes(value);
+    return el("label", {}, c, el("span", {}, label));
+  }));
+}
+
+function markedParallelism(box) {
+  return [...box.querySelectorAll("input:checked")].map(c => c.value);
+}
+
+// The number of different values of each loop of the plan
+function loopValues(p) {
+  const distinct = (values) => new Set(values).size;
+  const temperatures = p.llms.some(l => l.temperatureAllowed) ? distinct(p.temperatures) : 1;
+  return { LLMS: distinct(p.llms.map(l => [l.provider, l.modelName, l.reasoning].join(" "))), METAMODELS: distinct(p.metamodelNames),
+    FORMATS: distinct(p.formats.map(f => f.input + " " + f.output)), TEMPERATURES: temperatures, INSTANCES: distinct(p.instances), RUNS: p.numRuns };
+}
+
+// Writes those numbers next to the names of the loops. Without a plan (the form has an invalid value), only the names.
+function showLoopCounts(box, p) {
+  const values = p ? loopValues(p) : null;
+  for (const [value, label] of PARALLEL_LOOPS) {
+    box.querySelector("input[value=" + value + "] + span").textContent = values ? label + " (" + values[value] + ")" : label;
+  }
+}
+
+// The LLM calls at the same time: one per combination of the values of the marked loops
+function callsAtOnce(p) {
+  const values = loopValues(p);
+  return Math.min(p.parallelism.reduce((lines, loop) => lines * values[loop], 1), countRuns(p));
+}
+
+// From this number of marked loops, the calls at the same time usually multiply into hundreds
+const HIGH_COST_LOOPS = 3;
+
+function showHighCost(section, checks) {
+  const highCost = markedParallelism(checks).length >= HIGH_COST_LOOPS;
+  section.classList.toggle("high-cost", highCost);
+  section.querySelector(".parallel-title").hidden = !highCost;
+}
+
+function updatePlanInfo() {
+  try {
+    const p = readForm();
+    const atOnce = callsAtOnce(p);
+    $("planInfo").textContent = countRuns(p) + " LLM calls will be made" + (atOnce > 1 ? ", up to " + atOnce + " at the same time" : "");
+    showLoopCounts($("parallelism"), p);
+    $("parallelTotal").textContent = "Total parallel: " + atOnce + " call" + (atOnce === 1 ? "" : "s");
+  } catch (e) {
+    $("planInfo").textContent = "";
+    showLoopCounts($("parallelism"), null);
+    $("parallelTotal").textContent = "";
+  }
+}
+
+async function api(path, body) {
+  const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function start() {
+  $("formError").textContent = "";
+  let plan;
+  try { plan = readForm(); } catch (e) { $("formError").textContent = e.message; return; }
+  const total = countRuns(plan);
+  let check;
+  try { check = await api("/api/check", plan); }
+  catch (e) { $("formError").textContent = e.message; return; }
+  let text = "";
+  if ((check.warnings || []).length) {
+    text += "WARNING: some requested numbers of instances cannot be met by any model, "
+      + "so those runs can never meet the specification:\n- " + check.warnings.join("\n- ") + "\n\n";
+  }
+  const atOnce = callsAtOnce(plan);
+  text += atOnce > 1 ? "Up to " + atOnce + " LLM calls at the same time.\n\n" : "One LLM call at a time.\n\n";
+  if (!confirm(text + "Start " + total + " LLM calls? They are billed by the LLM provider.")) return;
+  try {
+    await api("/api/run", plan);
+    rows = []; chartsShownRows = -1; $("body").replaceChildren(); $("details").hidden = true;
+    poll();
+  } catch (e) { $("formError").textContent = e.message; }
+}
+
+// Shows what the "Continue last batch" button would do, without changing anything
+async function refreshResume() {
+  let check;
+  try { check = await api("/api/resume/check", { plan: null }); } catch (e) { return; }
+  if (check.active) return;
+  resumable = !!check.batch && !check.error && (check.needsPlan || check.remainingRuns > 0);
+  $("resume").disabled = !resumable;
+  let info = "";
+  if (check.batch) {
+    info = "Last batch: " + check.batch + " · ";
+    if (check.error) info += check.error;
+    else if (check.needsPlan) info += check.rows + " rows · it did not save its plan: Continue uses this form, which must have the values of that batch.";
+    else if (!check.remainingRuns) info += "complete (" + check.rows + " rows).";
+    else info += check.rows + " of " + check.totalRuns + " runs · next: " + check.nextRunId;
+  }
+  $("resumeInfo").textContent = info;
+}
+
+// Asks to confirm continuing a batch and which calls run in parallel, starting with the loops of its plan.
+// Returns those loops, or null if not confirmed.
+function askResume(text, check) {
+  const dialog = $("resumeDialog"), box = $("resumeParallelism");
+  $("resumeText").textContent = text;
+  $("resumeStart").textContent = "Start " + check.remainingRuns + " LLM call" + (check.remainingRuns === 1 ? "" : "s");
+  fillParallelism(box, check.plan.parallelism);
+  showLoopCounts(box, check.plan);
+  const showAtOnce = () => {
+    const atOnce = callsAtOnce({ ...check.plan, parallelism: markedParallelism(box) });
+    $("resumeAtOnce").textContent = atOnce > 1 ? "Up to " + atOnce + " at the same time" : "One at a time";
+    showHighCost($("resumeBox"), box);
+  };
+  box.onchange = showAtOnce;
+  showAtOnce();
+  dialog.returnValue = "";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "start" ? markedParallelism(box) : null), { once: true });
+    dialog.showModal();
+  });
+}
+
+async function resumeBatch() {
+  $("formError").textContent = "";
+  try {
+    let plan = null;
+    let check = await api("/api/resume/check", { plan });
+    if (check.needsPlan) {
+      plan = readForm();
+      check = await api("/api/resume/check", { plan });
+    }
+    if (check.error) throw new Error(check.error);
+    if (!check.remainingRuns) throw new Error("This plan has no runs left in batch " + check.batch + ".");
+    let text = "Continue batch " + check.batch + " with the plan " + (check.savedPlan ? "it saved" : "of this form") + "?\n\n"
+      + check.rows + " of " + check.totalRuns + " runs are in its results.csv.\n"
+      + "Last row: " + (check.lastRunId ?? "none") + "\nNext run: " + check.nextRunId + "\n\n";
+    if (check.lastRowCut) {
+      text += "The last row of results.csv is incomplete: it will be removed, keeping a copy of the file, and the run repeated.\n\n";
+    }
+    if (check.leftoverFolders.length) {
+      text += check.leftoverFolders.length + " folder(s) of runs without a row will be deleted, with their model, prompt and response, and written again: "
+        + check.leftoverFolders.slice(0, 5).join(", ") + (check.leftoverFolders.length > 5 ? ", …" : "") + "\n\n";
+    }
+    if (check.lastFailedCalls) {
+      text += "WARNING: the last " + check.lastFailedCalls + " row(s) are failed LLM calls. They count as done and will not be repeated.\n\n";
+    }
+    if (check.missingRuns.length) {
+      text += check.missingRuns.length + " run(s) in the middle of the plan are not in results.csv and will be run first, adding their rows at the end: "
+        + check.missingRuns.slice(0, 5).join(", ") + (check.missingRuns.length > 5 ? ", …" : "") + "\n\n";
+    }
+    const parallelism = await askResume(text + "These LLM calls are billed by the LLM provider.", check);
+    if (!parallelism) return;
+    await api("/api/resume", { plan, parallelism });
+    rows = []; chartsShownRows = -1; $("body").replaceChildren(); $("details").hidden = true;
+    fillForm({ ...check.plan, parallelism });
+    poll();
+  } catch (e) { $("formError").textContent = e.message; }
+}
+
+async function cancel() {
+  try { await api("/api/cancel", {}); poll(); } catch (e) { $("formError").textContent = e.message; }
+}
+
+function cell(column, value) {
+  const td = el("td");
+  if (column === "formatValid" || column === "meetsSpecification") {
+    td.append(el("span", { class: "badge " + (value === "true" ? "ok" : "bad") }, value === "true" ? "yes" : "no"));
+  } else if (column === "validation") {
+    for (const part of value.split(/ \] ?/).filter(s => s.trim())) {
+      const ok = part.includes("success=true");
+      td.append(el("div", {}, el("span", { class: "badge " + (ok ? "ok" : "warn") }, ok ? "✓" : "✗"), " ", part.replace(/\[success=(true|false) - /, "").trim()));
+    }
+  } else {
+    td.textContent = value ?? "";
+    if (/^(instances|run|attempts|durationMs|temperature|inputTokens|outputTokens|totalTokens)$/.test(column)) td.className = "num";
+  }
+  return td;
+}
+
+// The columns of the Report table, in order: the CSV columns plus the instances requested
+const REPORT_COLUMNS = ["llmProvider", "llmModelName", "metamodelName", "instances", "metamodelFormat", "modelFormat", "run",
+  "formatValid", "meetsSpecification", "durationMs", "validation", "inputTokens", "outputTokens", "totalTokens",
+  "errorMessage", "temperature", "attempts", "timestamp", "id"];
+
+// Their current order, which changes when a header is dragged
+let reportColumns = [...REPORT_COLUMNS];
+
+const MIN_COLUMN_WIDTH = 40;
+const COLUMN_MOVE_THRESHOLD = 5;	// pixels before a press on a header becomes a drag
+const COLUMN_MOVE_SCROLL_EDGE = 40;	// pixels from the sides of the table where a drag scrolls it
+const COLUMN_MOVE_SCROLL_STEP = 12;
+
+function reportValue(column, values) {
+  if (column !== "instances") return values[col(column)];
+  // Not a CSV column: taken from the end of the run ID (..._is10_rsall_t0.0_r0)
+  const requested = /_is(\d+)_rs[^_]*_t[^_]*_r\d+$/.exec(values[col("id")]);
+  return requested ? requested[1] : "";
+}
+
+// Drags the right edge of a Report column. The first drag fixes the widths of all the columns.
+function startColumnResize(event) {
+  event.preventDefault();
+  event.stopPropagation();	// it is not a drag of the header
+  const index = [...$("head").children].indexOf(event.target.parentNode);
+  const table = $("report");
+  const cols = [...$("cols").children];
+  const fitTable = () => { table.style.width = cols.reduce((total, c) => total + parseFloat(c.style.width), 0) + "px"; };
+  if (!table.classList.contains("resized")) {
+    [...$("head").children].forEach((th, i) => { cols[i].style.width = th.getBoundingClientRect().width + "px"; });
+    table.classList.add("resized");
+    fitTable();
+  }
+  const handle = event.target, startX = event.clientX, startWidth = parseFloat(cols[index].style.width);
+  const move = (e) => {
+    cols[index].style.width = Math.max(MIN_COLUMN_WIDTH, startWidth + e.clientX - startX) + "px";
+    fitTable();
+  };
+  handle.setPointerCapture(event.pointerId);
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("lostpointercapture", () => handle.removeEventListener("pointermove", move), { once: true });
+}
+
+// Drags a Report header to another position: a mark shows where the column will go when released.
+function startColumnMove(event) {
+  if (event.button !== 0) return;
+  const th = event.currentTarget, wrap = th.closest(".table-wrap"), startX = event.clientX;
+  const headers = () => [...$("head").children];
+  const clearMarks = () => headers().forEach(h => h.classList.remove("drop-before", "drop-after"));
+  let pointerX = startX, moving = false, cancelled = false;
+
+  // The position among the headers where the pointer is, by their centers; their number means the end
+  const dropIndex = () => {
+    const index = headers().findIndex(h => { const box = h.getBoundingClientRect(); return pointerX < box.left + box.width / 2; });
+    return index < 0 ? headers().length : index;
+  };
+  const showMark = () => {
+    clearMarks();
+    const index = dropIndex(), all = headers();
+    if (index < all.length) all[index].classList.add("drop-before"); else all[all.length - 1].classList.add("drop-after");
+  };
+  const move = (e) => {
+    pointerX = e.clientX;
+    if (!moving && Math.abs(pointerX - startX) < COLUMN_MOVE_THRESHOLD) return;
+    moving = true;
+    th.classList.add("moving");
+    showMark();
+  };
+  // The table is wider than the window: keeps scrolling while the pointer stays near its sides
+  const scroller = setInterval(() => {
+    if (!moving) return;
+    const box = wrap.getBoundingClientRect();
+    const step = pointerX < box.left + COLUMN_MOVE_SCROLL_EDGE ? -COLUMN_MOVE_SCROLL_STEP : pointerX > box.right - COLUMN_MOVE_SCROLL_EDGE ? COLUMN_MOVE_SCROLL_STEP : 0;
+    if (step) { wrap.scrollLeft += step; showMark(); }
+  }, 16);
+
+  th.setPointerCapture(event.pointerId);
+  th.addEventListener("pointermove", move);
+  th.addEventListener("pointercancel", () => { cancelled = true; }, { once: true });
+  th.addEventListener("lostpointercapture", () => {
+    clearInterval(scroller);
+    th.removeEventListener("pointermove", move);
+    th.classList.remove("moving");
+    clearMarks();
+    if (moving && !cancelled) moveColumn(headers().indexOf(th), dropIndex());
+  }, { once: true });
+}
+
+// Moves a Report column before the one at position "to" (their number: to the end), with its width.
+function moveColumn(from, to) {
+  if (to === from || to === from + 1) return;
+  for (const parent of [$("head"), $("cols"), ...$("body").children]) {
+    parent.insertBefore(parent.children[from], parent.children[to] ?? null);
+  }
+  const [column] = reportColumns.splice(from, 1);
+  reportColumns.splice(to > from ? to - 1 : to, 0, column);
+}
+
+function appendRows(newRows, offset) {
+  newRows.forEach((values, i) => {
+    const index = offset + i;
+    if (index < rows.length) return;
+    rows.push(values);
+    const tr = el("tr", { onclick: () => showDetails(index, tr) });
+    reportColumns.forEach(c => tr.append(cell(c, reportValue(c, values))));
+    $("body").append(tr);
+  });
+}
+
+async function showDetails(index, tr) {
+  document.querySelectorAll("tbody tr.selected").forEach(r => r.classList.remove("selected"));
+  tr.classList.add("selected");
+  try {
+    const run = await api("/api/runs/" + index);
+    $("detailsTitle").textContent = "Run " + run.values[1];
+    $("detailsPrompt").textContent = run.prompt ?? "";
+    $("detailsResponse").textContent = run.response ?? "";
+    $("detailsError").textContent = run.error ?? "";
+    $("detailsException").textContent = run.exception ?? "";
+    $("exceptionBlock").hidden = !run.error && !run.exception;
+    $("copyStatus").textContent = "";
+    $("copyExceptionStatus").textContent = "";
+    $("details").hidden = false;
+    $("details").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { $("formError").textContent = e.message; }
+}
+
+function downloadText(text, fileName) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  el("a", { href: url, download: fileName }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copyText(text, status) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    // Fallback when the Clipboard API is not available
+    const area = el("textarea", { readonly: "", style: "position:fixed;opacity:0" });
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    if (!ok) { status.textContent = "Could not copy"; return; }
+  }
+  status.textContent = "Copied " + text.length.toLocaleString() + " characters";
+  setTimeout(() => { status.textContent = ""; }, 3000);
+}
+
+function col(name) { return options.csvColumns.indexOf(name); }
+
+// Runs finish every few seconds at most, but a repaint of all the charts is not free
+const CHARTS_REFRESH_MS = 5000;
+let chartsShownRows = -1;
+let chartsShownAt = 0;
+
+// What the reader opened or scrolled in each chart, to keep it across a repaint
+function chartStates() {
+  const states = new Map();
+  for (const chart of $("charts").querySelectorAll(".chart")) {
+    const data = chart.querySelector("details");
+    if (!data) continue;
+    const scroller = data.querySelector(".table-wrap");
+    states.set(chart.querySelector("h4").textContent, { open: data.open, top: scroller?.scrollTop ?? 0, left: scroller?.scrollLeft ?? 0 });
+  }
+  return states;
+}
+
+function restoreChartStates(states) {
+  for (const chart of $("charts").querySelectorAll(".chart")) {
+    const data = chart.querySelector("details");
+    const state = states.get(chart.querySelector("h4").textContent);
+    if (!data || !state?.open) continue;
+    data.open = true;
+    const scroller = data.querySelector(".table-wrap");
+    if (scroller) { scroller.scrollTop = state.top; scroller.scrollLeft = state.left; }
+  }
+}
+
+/**
+ * Repaints the charts if there are rows they do not show yet. Closed, they cost nothing.
+ *
+ * @param now without waiting for CHARTS_REFRESH_MS: the batch ended, or the charts were opened
+ */
+function updateCharts(now) {
+  const box = $("chartsBox");
+  box.hidden = rows.length === 0;
+  // A new batch starts with all the instances requested and models
+  if (!rows.length) { $("charts").replaceChildren(); chartsShownRows = -1; chartsInstances = null; chartsModel = null; return; }
+  if (!box.open || rows.length === chartsShownRows) return;
+  if (!now && performance.now() - chartsShownAt < CHARTS_REFRESH_MS) return;
+  chartsShownRows = rows.length;
+  chartsShownAt = performance.now();
+  // A problem in the charts must not stop the progress of the runs
+  try {
+    const allRuns = rows.map(describeRun);
+    const paint = () => {
+      const states = chartStates();
+      renderCharts(allRuns, allRuns.filter(r => !r.noResponse), paint);
+      restoreChartStates(states);
+      $("tip").hidden = true;
+    };
+    paint();
+  } catch (e) {
+    $("charts").replaceChildren(el("p", { class: "error" }, "Cannot show the charts: " + e.message));
+  }
+}
+
+function updateTiles(s) {
+  const done = rows.length;
+  // rounded down, so that 100% means that all the runs have been completed
+  $("tRuns").textContent = done + " / " + (s.totalRuns ?? 0) + (s.totalRuns ? " (" + Math.floor(100 * done / s.totalRuns) + "%)" : "");
+  const pct = (name) => done ? Math.round(100 * rows.filter(r => r[col(name)] === "true").length / done) + "%" : "–";
+  $("tFormat").textContent = pct("formatValid");
+  $("tSpec").textContent = pct("meetsSpecification");
+  $("tDuration").textContent = done ? (rows.reduce((t, r) => t + (+r[col("durationMs")] || 0), 0) / done / 1000).toFixed(1) + " s" : "–";
+  const tokenSum = (name) => {
+    const tokens = rows.map(r => r[col(name)]).filter(v => v !== "" && v != null);
+    return tokens.length ? tokens.reduce((t, v) => t + +v, 0).toLocaleString() : "–";
+  };
+  $("tTokens").textContent = tokenSum("totalTokens");
+  $("tTokensLabel").textContent = "Total Tokens (in: " + tokenSum("inputTokens") + " ; out: " + tokenSum("outputTokens") + ")";
+  const finished = (s.completedRuns ?? 0) + (s.failedRuns ?? 0);
+  $("progressBar").style.width = s.totalRuns ? Math.min(100, 100 * finished / s.totalRuns) + "%" : "0";
+  $("progressCount").textContent = s.totalRuns ? finished + " / " + s.totalRuns + " · " + Math.floor(100 * finished / s.totalRuns) + "%" : "";
+  updateLoops(s);
+}
+
+// Beyond this number of items the gaps between segments would hide them: the line looks like a plain bar
+const DENSE_LOOP_ITEMS = 30;
+let loopsShown = null;
+
+// One line per loop of the plan: finished, current and pending items
+function updateLoops(s) {
+  const loops = s.loops ?? [];
+  const shown = JSON.stringify(loops.map(l => [l.label, l.items]));
+  if (shown !== loopsShown) {
+    loopsShown = shown;
+    $("loops").replaceChildren(...loops.map(l => el("div", { class: "loop-row" },
+      el("span", {}, l.label),
+      el("div", { class: "loop-segs" + (l.items.length > DENSE_LOOP_ITEMS ? " dense" : "") }, ...l.items.map(item => el("i", { title: item }))),
+      el("span", { class: "loop-count" }),
+      el("div", { class: "loop-items" }, el("div", {}, ...l.items.map(item => el("span", {}, item)))))));
+  }
+  loops.forEach((l, i) => {
+    const [, segments, count, items] = $("loops").children[i].children;
+    // With parallel calls a loop may be at several items, and those between them may be done or pending
+    const several = l.active.length > 1;
+    const position = s.state === "FINISHED" ? l.items.length : l.current;
+    const itemClass = (item) => several ? (l.active.includes(item) ? "current" : "")
+      : item < position ? "done" : item === position ? "current" : "";
+    [...segments.children].forEach((segment, item) => { segment.className = itemClass(item); });
+    [...items.firstChild.children].forEach((name, item) => { name.className = itemClass(item); });
+    const last = Math.min(position, l.items.length - 1);
+    count.textContent = several ? l.active.length + " at once" : (last < 0 ? "–" : last + 1) + " / " + l.items.length;
+    items.firstChild.dataset.center = several ? l.active[0] : Math.max(last, 0);
+  });
+  centerLoopItems();
+}
+
+// Keeps the current item of each list in the middle, with the finished ones at its left and the pending ones at its right
+function centerLoopItems() {
+  for (const items of document.querySelectorAll(".loop-items")) {
+    const list = items.firstChild;
+    const center = list.children[list.dataset.center];
+    list.style.transform = "translateX(" + Math.round(items.clientWidth / 2 - center.offsetLeft - center.offsetWidth / 2) + "px)";
+  }
+}
+window.addEventListener("resize", centerLoopItems);
+
+async function poll() {
+  clearTimeout(polling);
+  let s;
+  try { s = await api("/api/status?since=" + rows.length); } catch (e) { polling = setTimeout(poll, 3000); return; }
+  const active = s.state === "RUNNING" || s.state === "CANCELLING";
+  $("start").disabled = active; $("cancel").disabled = s.state !== "RUNNING";
+  $("resume").disabled = active || !resumable;
+  if (active) $("resumeInfo").textContent = "";
+  else if (wasActive) refreshResume();
+  wasActive = active;
+  if (s.state === "IDLE") { updateTiles(s); return; }
+  appendRows(s.rows, s.rowOffset);
+  updateTiles(s);
+  updateCharts(!active);
+  updateTimer(s);
+  const labels = { RUNNING: "Running", CANCELLING: "Cancelling the LLM calls in progress…", FINISHED: "Finished", CANCELLED: "Cancelled", FAILED: "Failed" };
+  let line = labels[s.state] + " · " + (s.continuedFromRow ? "continued after row " + s.continuedFromRow + " on " : "started ") + s.startedAt.replace("T", " ").slice(0, 19);
+  if (s.finishedAt) line += " · ended " + s.finishedAt.replace("T", " ").slice(0, 19);
+  if (s.runsInProgress > 1) line += " · " + s.runsInProgress + " LLM calls in progress";
+  else if (s.currentRunId) line += " · current run: " + s.currentRunId;
+  $("statusLine").textContent = line;
+  if (s.outputDirectory) $("statusLine").append(el("div", {}, "Output folder: ", el("code", {}, s.outputDirectory)));
+  if (s.error) $("statusLine").append(el("div", { class: "error" }, s.error));
+  $("failures").replaceChildren(...s.failures.map(f => el("li", {}, el("b", {}, f.runId), ": ", f.message)));
+  $("failuresBox").hidden = s.failures.length === 0;
+  // every second while running, so the run timer resets promptly when a new run starts
+  if (active) polling = setTimeout(poll, 1000);
+}
+
+async function init() {
+  options = await api("/api/options");
+  $("outputsRoot").textContent = options.outputsRoot;
+  $("cols").replaceChildren(...REPORT_COLUMNS.map(() => el("col")));
+  $("head").replaceChildren(...REPORT_COLUMNS.map(c => el("th", { title: c, onpointerdown: startColumnMove }, c,
+    el("span", { class: "col-resize", onpointerdown: startColumnResize }))));
+  fillForm(options.defaults);
+  for (const id of ["instances", "temperatures", "numRuns"]) $(id).addEventListener("input", updatePlanInfo);
+  $("parallelism").addEventListener("change", updatePlanInfo);
+  $("metamodels").addEventListener("change", updatePlanInfo);
+  $("addLlm").onclick = () => { addLlm(); updatePlanInfo(); };
+  $("addFormat").onclick = () => { addFormat(); updatePlanInfo(); };
+  $("reset").onclick = () => fillForm(options.defaults);
+  $("start").onclick = start;
+  $("resume").onclick = resumeBatch;
+  $("cancel").onclick = cancel;
+  $("closeDetails").onclick = () => { $("details").hidden = true; };
+  $("chartsBox").addEventListener("toggle", () => updateCharts(true));
+  if (typeof initTooltip === "function") initTooltip();
+  $("savePrompt").onclick = () => downloadText($("detailsPrompt").textContent, $("detailsTitle").textContent.replace(/^Run /, "").replace(/[<>:"\/\\|?*]/g, "_") + "-prompt.txt");
+  $("copyResponse").onclick = () => copyText($("detailsResponse").textContent, $("copyStatus"));
+  $("copyException").onclick = () => copyText([$("detailsError").textContent, $("detailsException").textContent].filter(Boolean).join("\n\n"), $("copyExceptionStatus"));
+  setInterval(() => { renderTimer(); renderBatchTimer(); }, 250);
+  await refreshResume();
+  poll();
+}
+init().catch(e => { $("formError").textContent = "Cannot reach the server: " + e.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Copy this file to config.properties (same folder) and write your API keys.
+# config.properties is ignored by git: never commit your keys.
+# Only the providers you use need a real key.
+
+# OpenAI
+openai.api.key=YOUR_OPENAI_API_KEY
+
+# DeepSeek
+deepseek.api.key=YOUR_DEEPSEEK_API_KEY
+
+# Gemini
+gemini.api.key=YOUR_GEMINI_API_KEY
+
+# Claude
+claude.api.key=YOUR_CLAUDE_API_KEY
+
+# Mistral
+mistral.api.key=YOUR_MISTRAL_API_KEY

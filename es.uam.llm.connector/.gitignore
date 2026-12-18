@@ -1,0 +1,2 @@
+# Local configuration with the API keys: never commit it
+/src/main/resources/config.properties
